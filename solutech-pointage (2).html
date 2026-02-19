@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f97316" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Solutech" />
+  <meta name="description" content="Solutech France — Application de pointage chantier" />
+  <title>Solutech France — Pointage</title>
+  <link rel="manifest" href="data:application/json;charset=utf-8,{&quot;name&quot;:&quot;Solutech France&quot;,&quot;short_name&quot;:&quot;Solutech&quot;,&quot;display&quot;:&quot;standalone&quot;,&quot;background_color&quot;:&quot;#080e1c&quot;,&quot;theme_color&quot;:&quot;#f97316&quot;}" />
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body { margin: 0; background: #080e1c; }
+    #root { min-height: 100vh; }
+    #loading { 
+      display: flex; align-items: center; justify-content: center; 
+      min-height: 100vh; background: #080e1c; color: #f97316;
+      font-family: monospace; font-size: 18px; font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <div id="loading">⚡ Chargement Solutech...</div>
+  <div id="root"></div>
+  <script type="text/babel" data-presets="react">
+    const { useState } = React;
+
+
+// ─── DONNÉES INITIALES ────────────────────────────────────────────────────────
+const INIT_EMPLOYEES = [
+  { id: 1, name: "Thomas Leroy", code: "1111", tauxTravail: null },
+  { id: 2, name: "Julien Moreau", code: "2222", tauxTravail: null },
+  { id: 3, name: "Marie Dupont", code: "3333", tauxTravail: null },
+  { id: 4, name: "Patron", code: "patron2024", role: "admin" },
+];
+
+const todayStr = () => new Date().toISOString().split("T")[0];
+const fmtDate = d => new Date(d + "T12:00:00").toLocaleDateString("fr-FR", { day:"2-digit", month:"2-digit", year:"numeric" });
+const fmtMois = (y, m) => new Date(y, m - 1, 1).toLocaleDateString("fr-FR", { month:"long", year:"numeric" });
+const padZ = n => String(n).padStart(2, "0");
+
+const MONTHS = [
+  ["01","Janvier"],["02","Février"],["03","Mars"],["04","Avril"],
+  ["05","Mai"],["06","Juin"],["07","Juillet"],["08","Août"],
+  ["09","Septembre"],["10","Octobre"],["11","Novembre"],["12","Décembre"],
+];
+const YEARS = Array.from({ length: 15 }, (_, i) => String(2026 + i));
+
+function useLS(key, init) {
+  const [v, setV] = useState(() => {
+    try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : init; }
+    catch { return init; }
+  });
+  const set = val => { setV(val); try { localStorage.setItem(key, JSON.stringify(val)); } catch {} };
+  return [v, set];
+}
+
+// ─── CSS ─────────────────────────────────────────────────────────────────────
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Space+Mono:wght@700&display=swap');
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #080e1c; }
+input:focus, select:focus, textarea:focus { outline: none !important; border-color: #f97316 !important; box-shadow: 0 0 0 3px rgba(249,115,22,.2) !important; }
+.rh:hover { background: rgba(255,255,255,.04) !important; }
+.tbtn:hover { background: rgba(255,255,255,.07) !important; }
+.erow { background: rgba(249,115,22,.04) !important; }
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 3px; }
+textarea { resize: vertical; }
+button:active { transform: scale(.97); }
+.bonus-inp { background: rgba(251,191,36,.08) !important; border: 1px solid rgba(251,191,36,.3) !important; color: #fbbf24 !important; border-radius: 8px; padding: 5px 10px; font-family: 'Space Mono', monospace; font-size: 13px; width: 80px; text-align: center; }
+.bonus-inp:focus { border-color: #fbbf24 !important; box-shadow: 0 0 0 3px rgba(251,191,36,.2) !important; }
+.bonus-inp::placeholder { color: rgba(251,191,36,.35); }
+`;
+
+// ─── ATOMS ────────────────────────────────────────────────────────────────────
+const gInp = { width:"100%", background:"rgba(255,255,255,.05)", border:"1px solid rgba(255,255,255,.11)", borderRadius:10, padding:"11px 14px", color:"#f1f5f9", fontSize:14, fontFamily:"'Outfit',sans-serif" };
+const gCard = { background:"rgba(255,255,255,.025)", border:"1px solid rgba(255,255,255,.07)", borderRadius:16, padding:22 };
+
+const Inp = (p) => <input style={gInp} {...p} />;
+const Txta = (p) => <textarea style={{...gInp, resize:"vertical"}} {...p} />;
+const Sel = ({ children, ...p }) => <select style={{...gInp, background:"#0d1829", cursor:"pointer"}} {...p}>{children}</select>;
+const Lbl = ({ t }) => <label style={{ display:"block", fontSize:11, fontWeight:700, color:"#5a6a80", letterSpacing:.9, marginBottom:5, textTransform:"uppercase" }}>{t}</label>;
+const FR = ({ label, children, style={} }) => <div style={{ marginBottom:14, ...style }}><Lbl t={label}/>{children}</div>;
+const Card = ({ children, style={} }) => <div style={{...gCard, ...style}}>{children}</div>;
+
+const Tag = ({ c="#f97316", children }) => (
+  <span style={{ background:c+"22", color:c, border:`1px solid ${c}44`, borderRadius:6, padding:"2px 9px", fontSize:11, fontWeight:700 }}>
+    {children}
+  </span>
+);
+
+const Btn = ({ children, onClick, col="orange", full, disabled, style={} }) => {
+  const m = {
+    orange: { bg:"linear-gradient(135deg,#f97316,#ea580c)", color:"#fff", border:"none" },
+    green: { bg:"linear-gradient(135deg,#22c55e,#16a34a)", color:"#fff", border:"none" },
+    ghost: { bg:"rgba(255,255,255,.06)", color:"#8a9ab0", border:"1px solid rgba(255,255,255,.1)" },
+    red: { bg:"rgba(220,50,50,.15)", color:"#f47070", border:"1px solid rgba(220,50,50,.25)" },
+  };
+  const s = m[col] || m.orange;
+  return (
+    <button onClick={onClick} disabled={disabled}
+      style={{ background:s.bg, color:s.color, border:s.border, borderRadius:10,
+        padding:"10px 18px", fontSize:13, fontWeight:700,
+        cursor:disabled?"not-allowed":"pointer", fontFamily:"'Outfit',sans-serif",
+        width:full?"100%":"auto", opacity:disabled ? .45 : 1, transition:"opacity .2s", ...style }}>
+      {children}
+    </button>
+  );
+};
+
+const KPI = ({ icon, label, val, unit="", col="#f97316" }) => (
+  <Card style={{ flex:1, minWidth:110 }}>
+    <div style={{ fontSize:20, marginBottom:5 }}>{icon}</div>
+    <div style={{ fontSize:10, color:"#4a5a6a", fontWeight:700, letterSpacing:.8, textTransform:"uppercase", marginBottom:3 }}>{label}</div>
+    <div style={{ fontFamily:"'Space Mono',monospace", fontSize:22, fontWeight:700, color:col }}>
+      {val}<span style={{ fontSize:11, color:"#5a6a7a" }}>{unit}</span>
+    </div>
+  </Card>
+);
+
+const STLogo = ({ size="md" }) => {
+  const sz = size==="sm"?32:size==="lg"?64:44;
+  const fs = size==="sm"?13:size==="lg"?26:18;
+  return (
+    <div style={{ display:"flex", alignItems:"center", gap:size==="sm"?7:10 }}>
+      <div style={{ width:sz, height:sz, background:"linear-gradient(135deg,#f97316,#ea580c)", borderRadius:size==="lg"?16:size==="sm"?8:11, display:"flex", alignItems:"center", justifyContent:"center", boxShadow:size==="lg"?"0 10px 36px rgba(249,115,22,.45)":"0 4px 14px rgba(249,115,22,.3)", flexShrink:0 }}>
+        <span style={{ fontFamily:"'Space Mono',monospace", fontWeight:700, fontSize:fs, color:"#fff", letterSpacing:-1 }}>ST</span>
+      </div>
+      <div>
+        <div style={{ fontWeight:900, fontSize:size==="sm"?13:size==="lg"?22:16, color:"#f1f5f9", letterSpacing:-.5, lineHeight:1.1 }}>
+          SOLUTECH <span style={{ color:"#f97316" }}>FRANCE</span>
+        </div>
+        {size !== "sm" && <div style={{ fontSize:size==="lg"?11:9, color:"#f97316", fontWeight:700, letterSpacing:2, marginTop:1 }}>POINTAGE CHANTIER</div>}
+      </div>
+    </div>
+  );
+};
+
+// ════════════════════════════════════════════════════════════════════════════════
+// APP
+// ════════════════════════════════════════════════════════════════════════════════
+function SolutechApp() {
+  const [employees, setEmployees] = useLS("stf_emp6", INIT_EMPLOYEES);
+  const [pointages, setPointages] = useLS("stf_pts6", []);
+  const [bonuses, setBonuses] = useLS("stf_bon6", []);
+
+  const [user, setUser] = useState(null);
+  const [selName, setSelName] = useState("");
+  const [code, setCode] = useState("");
+  const [loginErr, setLoginErr] = useState("");
+  const [tab, setTab] = useState("today");
+
+  const [dateP, setDateP] = useState(todayStr());
+  const [hT, setHT] = useState("");
+  const [noteP, setNoteP] = useState("");
+  const [pMsg, setPMsg] = useState({ type:"", text:"" });
+
+  const [editPid, setEditPid] = useState(null);
+  const [editHT, setEditHT] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [editMsg, setEditMsg] = useState("");
+
+  const [selM, setSelM] = useState(padZ(new Date().getMonth() + 1));
+  const [selY, setSelY] = useState(String(new Date().getFullYear()));
+  const [filterEmp, setFilterEmp] = useState("all");
+
+  const [bonusEdits, setBonusEdits] = useState({});
+  const [bonusSaved, setBonusSaved] = useState({});
+
+  const [paramSection, setParamSection] = useState("salaries");
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [fName, setFName] = useState(""); const [fCode, setFCode] = useState("");
+  const [fTauxT, setFTauxT] = useState(""); const [fErr, setFErr] = useState("");
+  const [fOk, setFOk] = useState("");
+  const [editEmpId, setEditEmpId] = useState(null);
+  const [eName, setEName] = useState(""); const [eCode, setECode] = useState("");
+  const [eTauxT, setETauxT] = useState(""); const [eErr, setEErr] = useState("");
+  const [eOk, setEOk] = useState("");
+  const [adminOldCode, setAdminOldCode] = useState("");
+  const [adminNewCode, setAdminNewCode] = useState("");
+  const [adminCodeMsg, setAdminCodeMsg] = useState("");
+  const [myNewCode, setMyNewCode] = useState("");
+  const [codeMsg, setCodeMsg] = useState("");
+
+  const isAdmin = user?.role === "admin";
+
+  const getEmp = id => employees.find(e => e.id === id);
+  const getBonusPt = ptId => bonuses.find(b => b.ptId === ptId)?.montant || 0;
+
+  const mPts = (empId, y, m) => pointages.filter(p => {
+    const [py, pm] = p.date.split("-");
+    return p.empId === empId && py === y && pm === m;
+  });
+  const sumH = pts => pts.reduce((a, p) => a + (p.hT || 0), 0);
+  const sumBonus = pts => pts.reduce((a, p) => a + getBonusPt(p.id), 0);
+  const sumM = (pts, emp) => emp?.tauxTravail != null
+    ? pts.reduce((a, p) => a + (p.hT || 0) * emp.tauxTravail + getBonusPt(p.id), 0)
+    : null;
+
+  const myPtsAll = user ? pointages.filter(p => p.empId === user.id) : [];
+  const myPtsMonth = user ? mPts(user.id, selY, selM) : [];
+  const empData = user ? employees.find(e => e.id === user.id) : null;
+
+  const login = () => {
+    const emp = employees.find(e => e.name === selName && e.code === code);
+    if (!emp) { setLoginErr("Nom ou code incorrect."); return; }
+    setUser(emp); setLoginErr(""); setCode("");
+    setTab(emp.role === "admin" ? "recap" : "today");
+  };
+  const logout = () => { setUser(null); setSelName(""); setCode(""); setTab("today"); setFilterEmp("all"); };
+
+  const saveNewP = () => {
+    if (!hT || parseFloat(hT) <= 0) return;
+    if (pointages.find(p => p.empId === user.id && p.date === dateP)) {
+      setPMsg({ type:"error", text:`⚠ Pointage déjà existant le ${fmtDate(dateP)}. Modifiez-le dans la liste.` });
+      setTimeout(() => setPMsg({ type:"", text:"" }), 4000); return;
+    }
+    setPointages([...pointages, { id: Date.now(), empId: user.id, date: dateP, hT: parseFloat(hT) || 0, note: noteP }]);
+    setPMsg({ type:"ok", text:"✓ Pointage enregistré !" });
+    setHT(""); setNoteP("");
+    setTimeout(() => setPMsg({ type:"", text:"" }), 2500);
+  };
+
+  const openEdit = p => { setEditPid(p.id); setEditHT(String(p.hT)); setEditNote(p.note || ""); setEditMsg(""); };
+  const closeEdit = () => { setEditPid(null); setEditMsg(""); };
+  const saveEdit = () => {
+    const ht = parseFloat(editHT) || 0;
+    if (!ht) { setEditMsg("⚠ Saisissez les heures."); return; }
+    setPointages(pointages.map(p => p.id === editPid ? { ...p, hT: ht, note: editNote } : p));
+    setEditMsg("✓ Modifié !"); setTimeout(() => { setEditMsg(""); closeEdit(); }, 1200);
+  };
+  const deletePt = id => {
+    setPointages(pointages.filter(p => p.id !== id));
+    setBonuses(bonuses.filter(b => b.ptId !== id));
+    if (editPid === id) closeEdit();
+  };
+
+  const getBonusEdit = ptId => {
+    if (bonusEdits[ptId] !== undefined) return bonusEdits[ptId];
+    const existing = getBonusPt(ptId);
+    return existing > 0 ? String(existing) : "";
+  };
+  const saveBonusPt = ptId => {
+    const val = parseFloat(bonusEdits[ptId]) || 0;
+    const exists = bonuses.find(b => b.ptId === ptId);
+    if (exists) {
+      setBonuses(bonuses.map(b => b.ptId === ptId ? { ...b, montant: val } : b));
+    } else {
+      setBonuses([...bonuses, { id: Date.now(), ptId, montant: val }]);
+    }
+    setBonusEdits(prev => { const n = { ...prev }; delete n[ptId]; return n; });
+    setBonusSaved(prev => ({ ...prev, [ptId]: true }));
+    setTimeout(() => setBonusSaved(prev => { const n = { ...prev }; delete n[ptId]; return n; }), 1800);
+  };
+
+  const openEditEmp = emp => { setEditEmpId(emp.id); setEName(emp.name); setECode(emp.code); setETauxT(emp.tauxTravail ?? ""); setEErr(""); setEOk(""); };
+  const closeEditEmp = () => { setEditEmpId(null); };
+  const saveEditEmp = () => {
+    if (!eName.trim()) { setEErr("Nom obligatoire."); return; }
+    if (eCode.length < 4) { setEErr("Code trop court."); return; }
+    if (employees.find(e => e.id !== editEmpId && e.name.toLowerCase() === eName.trim().toLowerCase())) { setEErr("Nom déjà utilisé."); return; }
+    setEmployees(employees.map(e => e.id === editEmpId ? { ...e, name: eName.trim(), code: eCode, tauxTravail: eTauxT ? parseFloat(eTauxT) : null } : e));
+    setEOk("✓ Mis à jour !"); setTimeout(() => { setEOk(""); closeEditEmp(); }, 1500);
+  };
+  const deleteEmp = id => {
+    const pts = pointages.filter(p => p.empId === id);
+    setBonuses(bonuses.filter(b => !pts.find(p => p.id === b.ptId)));
+    setEmployees(employees.filter(e => e.id !== id));
+    setPointages(pointages.filter(p => p.empId !== id));
+    if (editEmpId === id) closeEditEmp();
+  };
+  const addEmp = () => {
+    if (!fName.trim()) { setFErr("Nom obligatoire."); return; }
+    if (fCode.length < 4) { setFErr("Code trop court (min 4 car.)."); return; }
+    if (employees.find(e => e.name.toLowerCase() === fName.trim().toLowerCase())) { setFErr("Ce nom existe déjà."); return; }
+    setEmployees([...employees, { id: Date.now(), name: fName.trim(), code: fCode, tauxTravail: fTauxT ? parseFloat(fTauxT) : null }]);
+    setFOk("✓ Salarié ajouté !"); setFName(""); setFCode(""); setFTauxT(""); setFErr("");
+    setTimeout(() => { setFOk(""); setShowAddForm(false); }, 1500);
+  };
+
+  const empTabs = [{ id:"today", icon:"✏️", l:"Mon pointage" }, { id:"history", icon:"📅", l:"Mon suivi" }, { id:"profile", icon:"👤", l:"Mon profil" }];
+  const adminTabs = [{ id:"recap", icon:"📊", l:"Récapitulatif" }, { id:"allpts", icon:"📋", l:"Tous les pointages" }, { id:"params", icon:"⚙️", l:"Paramètres" }];
+  const tabList = isAdmin ? adminTabs : empTabs;
+
+  // ════ LOGIN ════
+  if (!user) return (
+    <div style={{ fontFamily:"'Outfit',sans-serif", background:"linear-gradient(160deg,#060c18,#0c1a30)", minHeight:"100vh", display:"flex", alignItems:"center", justifyContent:"center", padding:20 }}>
+      <style>{CSS}</style>
+      <div style={{ width:"100%", maxWidth:400 }}>
+        <div style={{ textAlign:"center", marginBottom:40 }}>
+          <STLogo size="lg" />
+          <div style={{ fontSize:11, color:"#3a4a5a", marginTop:12 }}>Dunkerque · Traitement mérules & bois · Depuis 2003</div>
+        </div>
+        <Card style={{ padding:30 }}>
+          <h2 style={{ fontSize:16, fontWeight:700, color:"#e2e8f0", marginBottom:22 }}>Connexion</h2>
+          <FR label="Votre nom">
+            <Sel value={selName} onChange={e => setSelName(e.target.value)}>
+              <option value="">— Sélectionner —</option>
+              {employees.map(e => <option key={e.id} value={e.name}>{e.name}</option>)}
+            </Sel>
+          </FR>
+          <FR label="Code personnel">
+            <Inp type="password" placeholder="••••" value={code}
+              onChange={e => setCode(e.target.value)} onKeyDown={e => e.key === "Enter" && login()} />
+          </FR>
+          {loginErr && <div style={{ color:"#f47070", fontSize:12, marginBottom:12 }}>⚠ {loginErr}</div>}
+          <Btn full onClick={login} disabled={!selName || !code}>Se connecter</Btn>
+        </Card>
+        <p style={{ textAlign:"center", fontSize:11, color:"#1a2a3a", marginTop:16 }}>🔒 Sécurisé · RGPD · CNIL</p>
+      </div>
+    </div>
+  );
+
+  // ════ SHELL ════
+  return (
+    <div style={{ fontFamily:"'Outfit',sans-serif", background:"#080e1c", minHeight:"100vh", color:"#e2e8f0" }}>
+      <style>{CSS}</style>
+
+      {/* HEADER */}
+      <header style={{ background:"rgba(255,255,255,.02)", borderBottom:"1px solid rgba(255,255,255,.06)", padding:"0 22px", display:"flex", alignItems:"center", justifyContent:"space-between", height:58, gap:12, flexWrap:"wrap" }}>
+        <STLogo size="sm" />
+        <nav style={{ display:"flex", gap:3, flexWrap:"wrap" }}>
+          {tabList.map(t => (
+            <button key={t.id} className="tbtn" onClick={() => setTab(t.id)}
+              style={{ background:tab===t.id?"rgba(249,115,22,.13)":"transparent", border:tab===t.id?"1px solid rgba(249,115,22,.3)":"1px solid transparent", borderRadius:8, padding:"6px 13px", color:tab===t.id?"#f97316":"#5a7090", cursor:"pointer", fontSize:13, fontWeight:600, fontFamily:"'Outfit',sans-serif", display:"flex", alignItems:"center", gap:5 }}>
+              <span>{t.icon}</span><span>{t.l}</span>
+            </button>
+          ))}
+        </nav>
+        <div style={{ display:"flex", alignItems:"center", gap:10, flexShrink:0 }}>
+          <span style={{ fontSize:13, color:"#e2e8f0", fontWeight:600 }}>{user.name}</span>
+          {isAdmin && <Tag c="#f97316">Patron</Tag>}
+          <Btn col="ghost" onClick={logout} style={{ padding:"5px 12px", fontSize:12 }}>Déconnexion</Btn>
+        </div>
+      </header>
+
+      <main style={{ maxWidth:900, margin:"0 auto", padding:"32px 22px 80px" }}>
+
+        {/* SALARIÉ — MON POINTAGE */}
+        {tab === "today" && !isAdmin && (
+          <div style={{ maxWidth:520 }}>
+            <h1 style={{ fontSize:22, fontWeight:800, marginBottom:4 }}>Mon pointage</h1>
+            <p style={{ color:"#4a6080", fontSize:13, marginBottom:24 }}>Déclarez vos heures de travail chaque jour.</p>
+
+            {pMsg.text && (
+              <div style={{ background:pMsg.type==="ok"?"rgba(74,222,128,.1)":"rgba(220,50,50,.1)", border:`1px solid ${pMsg.type==="ok"?"rgba(74,222,128,.3)":"rgba(220,50,50,.3)"}`, borderRadius:10, padding:"12px 16px", marginBottom:16, color:pMsg.type==="ok"?"#4ade80":"#f47070", fontWeight:600, fontSize:13 }}>
+                {pMsg.text}
+              </div>
+            )}
+
+            <Card style={{ marginBottom:24 }}>
+              <div style={{ fontSize:13, fontWeight:700, color:"#f97316", marginBottom:16 }}>➕ Nouveau pointage</div>
+              <FR label="Date d'intervention">
+                <Inp type="date" value={dateP} onChange={e => setDateP(e.target.value)} min="2020-01-01" max="2040-12-31" />
+              </FR>
+              <FR label="Heures de travail">
+                <Inp type="number" min="0" max="24" step="0.5" placeholder="ex : 7.5" value={hT} onChange={e => setHT(e.target.value)} />
+              </FR>
+              {hT && (
+                <div style={{ background:"rgba(249,115,22,.08)", border:"1px solid rgba(249,115,22,.2)", borderRadius:10, padding:"12px", textAlign:"center", marginBottom:14 }}>
+                  <div style={{ fontSize:10, color:"#8a9ab0", marginBottom:2 }}>HEURES SAISIES</div>
+                  <div style={{ fontFamily:"'Space Mono',monospace", fontSize:28, fontWeight:700, color:"#f97316" }}>{hT}h</div>
+                </div>
+              )}
+              <FR label="Note (optionnel)">
+                <Txta value={noteP} onChange={e => setNoteP(e.target.value)} placeholder="Chantier, lieu, observation..." rows={2} />
+              </FR>
+              <Btn full onClick={saveNewP} disabled={!hT}>Enregistrer ce pointage</Btn>
+            </Card>
+
+            <div style={{ fontSize:11, color:"#4a5a6a", fontWeight:700, letterSpacing:.8, textTransform:"uppercase", marginBottom:12 }}>
+              Mes pointages — ✏️ pour modifier
+            </div>
+
+            {[...myPtsAll].sort((a, b) => b.date.localeCompare(a.date)).map(p => (
+              <div key={p.id}>
+                <div className={editPid===p.id ? "erow" : "rh"}
+                  style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"11px 14px", borderRadius: editPid===p.id ? "12px 12px 0 0" : 12, marginBottom: editPid===p.id ? 0 : 6, border: editPid===p.id ? "1px solid rgba(249,115,22,.3)" : "1px solid transparent", transition:"all .15s" }}>
+                  <div>
+                    <div style={{ fontWeight:600, fontSize:13 }}>{fmtDate(p.date)}</div>
+                    {p.note && <div style={{ fontSize:11, color:"#4a5a6a", marginTop:2 }}>{p.note}</div>}
+                  </div>
+                  <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                    <Tag c="#f97316">{p.hT}h travail</Tag>
+                    <button onClick={() => editPid===p.id ? closeEdit() : openEdit(p)}
+                      style={{ background: editPid===p.id?"rgba(249,115,22,.2)":"rgba(255,255,255,.07)", border: editPid===p.id?"1px solid rgba(249,115,22,.4)":"1px solid rgba(255,255,255,.1)", borderRadius:8, padding:"5px 11px", color: editPid===p.id?"#f97316":"#8a9ab0", cursor:"pointer", fontSize:13, fontWeight:700, fontFamily:"'Outfit',sans-serif" }}>
+                      {editPid===p.id ? "✕" : "✏️"}
+                    </button>
+                    <button onClick={() => deletePt(p.id)}
+                      style={{ background:"rgba(220,50,50,.1)", border:"1px solid rgba(220,50,50,.2)", borderRadius:8, padding:"5px 11px", color:"#f47070", cursor:"pointer", fontSize:13, fontFamily:"'Outfit',sans-serif" }}>
+                      🗑
+                    </button>
+                  </div>
+                </div>
+
+                {editPid === p.id && (
+                  <div style={{ background:"rgba(249,115,22,.04)", border:"1px solid rgba(249,115,22,.25)", borderTop:"none", borderRadius:"0 0 12px 12px", padding:"16px", marginBottom:6 }}>
+                    <div style={{ fontSize:12, fontWeight:700, color:"#f97316", marginBottom:12 }}>Modifier le {fmtDate(p.date)}</div>
+                    <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:10 }}>
+                      <div><Lbl t="Heures travail"/><Inp type="number" min="0" max="24" step="0.5" value={editHT} onChange={e => setEditHT(e.target.value)} /></div>
+                      <div><Lbl t="Note"/><Inp value={editNote} onChange={e => setEditNote(e.target.value)} placeholder="Note..." /></div>
+                    </div>
+                    {editMsg && <div style={{ fontSize:12, color:editMsg.includes("✓")?"#4ade80":"#f47070", marginBottom:10, fontWeight:600 }}>{editMsg}</div>}
+                    <div style={{ display:"flex", gap:8 }}>
+                      <Btn col="green" onClick={saveEdit} style={{ padding:"8px 16px", fontSize:12 }}>✓ Enregistrer</Btn>
+                      <Btn col="ghost" onClick={closeEdit} style={{ padding:"8px 14px", fontSize:12 }}>Annuler</Btn>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+            {myPtsAll.length === 0 && <p style={{ color:"#2a3a4a", fontSize:13 }}>Aucun pointage enregistré.</p>}
+          </div>
+        )}
+
+        {/* SALARIÉ — SUIVI MENSUEL */}
+        {tab === "history" && !isAdmin && (
+          <div>
+            <h1 style={{ fontSize:22, fontWeight:800, marginBottom:22 }}>Mon suivi mensuel</h1>
+            <div style={{ display:"flex", gap:10, marginBottom:26 }}>
+              <div style={{ flex:1 }}><Sel value={selM} onChange={e => setSelM(e.target.value)}>{MONTHS.map(([v,l]) => <option key={v} value={v}>{l}</option>)}</Sel></div>
+              <div style={{ width:110 }}><Sel value={selY} onChange={e => setSelY(e.target.value)}>{YEARS.map(y => <option key={y} value={y}>{y}</option>)}</Sel></div>
+            </div>
+
+            <div style={{ display:"flex", gap:14, marginBottom:24, flexWrap:"wrap" }}>
+              <KPI icon="⏱️" label="Heures travail" val={sumH(myPtsMonth).toFixed(1)} unit="h" col="#f97316" />
+              <KPI icon="📆" label="Jours déclarés" val={myPtsMonth.length} col="#a78bfa" />
+            </div>
+
+            <Card>
+              <div style={{ fontSize:12, fontWeight:700, color:"#4a5a6a", textTransform:"uppercase", letterSpacing:.8, marginBottom:14 }}>
+                Détail — {fmtMois(selY, parseInt(selM))}
+              </div>
+              {myPtsMonth.length === 0
+                ? <p style={{ color:"#2a3a4a", fontSize:13 }}>Aucun pointage ce mois-ci.</p>
+                : <table style={{ width:"100%", borderCollapse:"collapse" }}>
+                    <thead>
+                      <tr style={{ borderBottom:"1px solid rgba(255,255,255,.08)" }}>
+                        {["Date","Travail","Salaire du jour","Note"].map(h => (
+                          <th key={h} style={{ textAlign:"left", fontSize:10, color:"#4a5a6a", fontWeight:700, letterSpacing:.8, padding:"5px 10px", textTransform:"uppercase" }}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...myPtsMonth].sort((a,b) => a.date.localeCompare(b.date)).map(p => {
+                        const bonus = getBonusPt(p.id);
+                        const hasBonus = bonus > 0;
+                        const salaire = empData?.tauxTravail != null
+                          ? (p.hT * empData.tauxTravail + bonus).toFixed(2)
+                          : null;
+                        return (
+                          <tr key={p.id} className="rh" style={{ borderBottom:"1px solid rgba(255,255,255,.04)" }}>
+                            <td style={{ padding:"9px 10px", fontSize:13 }}>{fmtDate(p.date)}</td>
+                            <td style={{ padding:"9px 10px" }}><Tag c="#f97316">{p.hT}h</Tag></td>
+                            <td style={{ padding:"9px 10px" }}>
+                              {empData?.tauxTravail != null ? (
+                                <div style={{ display:"flex", alignItems:"center", gap:6, flexWrap:"wrap" }}>
+                                  <span style={{ fontFamily:"'Space Mono',monospace", fontSize:13, fontWeight:700, color:"#4ade80" }}>{salaire}€</span>
+                                  {hasBonus && (
+                                    <span style={{ background:"rgba(251,191,36,.15)", color:"#fbbf24", border:"1px solid rgba(251,191,36,.3)", borderRadius:5, padding:"1px 7px", fontSize:10, fontWeight:700 }}>
+                                      +{bonus}€ bonus
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span style={{ fontSize:12, color:"#3a4a5a", fontStyle:"italic" }}>Taux non défini</span>
+                              )}
+                            </td>
+                            <td style={{ padding:"9px 10px", fontSize:12, color:"#5a7080" }}>{p.note || "—"}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{ borderTop:"2px solid rgba(255,255,255,.1)" }}>
+                        <td style={{ padding:"9px 10px", fontWeight:700 }}>TOTAL</td>
+                        <td style={{ padding:"9px 10px", fontFamily:"'Space Mono',monospace", color:"#f97316", fontWeight:700 }}>{sumH(myPtsMonth).toFixed(1)}h</td>
+                        <td style={{ padding:"9px 10px", fontFamily:"'Space Mono',monospace", color:"#4ade80", fontWeight:700 }}>
+                          {empData?.tauxTravail != null
+                            ? `${sumM(myPtsMonth, empData).toFixed(2)}€`
+                            : <span style={{ fontSize:12, color:"#3a4a5a", fontStyle:"italic", fontFamily:"Outfit" }}>Taux non défini</span>}
+                        </td>
+                        <td />
+                      </tr>
+                    </tfoot>
+                  </table>
+              }
+            </Card>
+          </div>
+        )}
+
+        {/* SALARIÉ — PROFIL */}
+        {tab === "profile" && !isAdmin && (
+          <div style={{ maxWidth:420 }}>
+            <h1 style={{ fontSize:22, fontWeight:800, marginBottom:22 }}>Mon profil</h1>
+            <Card>
+              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:18, marginBottom:20 }}>
+                <div><Lbl t="Nom"/><div style={{ fontWeight:700 }}>{user.name}</div></div>
+                <div><Lbl t="Taux horaire"/>
+                  <div style={{ fontFamily:"'Space Mono',monospace", fontWeight:700, color:empData?.tauxTravail!=null?"#f97316":"#3a4a5a" }}>
+                    {empData?.tauxTravail!=null ? `${empData.tauxTravail}€/h` : "Non défini"}
+                  </div>
+                </div>
+              </div>
+              <hr style={{ border:"none", borderTop:"1px solid rgba(255,255,255,.07)", margin:"18px 0" }}/>
+              <div style={{ fontSize:12, fontWeight:700, color:"#4a5a6a", textTransform:"uppercase", letterSpacing:.8, marginBottom:14 }}>Changer mon code</div>
+              <FR label="Nouveau code (min 4 caractères)">
+                <Inp type="password" placeholder="••••" value={myNewCode} onChange={e => setMyNewCode(e.target.value)} />
+              </FR>
+              {codeMsg && <div style={{ fontSize:12, color:codeMsg.includes("✓")?"#4ade80":"#f47070", marginBottom:10 }}>{codeMsg}</div>}
+              <Btn onClick={() => {
+                if (myNewCode.length < 4) { setCodeMsg("Code trop court."); return; }
+                setEmployees(employees.map(e => e.id === user.id ? {...e, code:myNewCode} : e));
+                setUser(u => ({...u, code:myNewCode})); setMyNewCode("");
+                setCodeMsg("✓ Code mis à jour !"); setTimeout(() => setCodeMsg(""), 3000);
+              }}>Mettre à jour</Btn>
+            </Card>
+          </div>
+        )}
+
+        {/* PATRON — RÉCAPITULATIF */}
+        {tab === "recap" && isAdmin && (
+          <div>
+            <h1 style={{ fontSize:22, fontWeight:800, marginBottom:6 }}>Récapitulatif mensuel</h1>
+            <p style={{ color:"#4a6080", fontSize:13, marginBottom:24 }}>
+              Consultez les heures et attribuez les bonus par jour et par salarié.
+            </p>
+
+            <div style={{ display:"flex", gap:10, marginBottom:28, flexWrap:"wrap" }}>
+              <div style={{ flex:1, minWidth:130 }}><Sel value={selM} onChange={e => setSelM(e.target.value)}>{MONTHS.map(([v,l]) => <option key={v} value={v}>{l}</option>)}</Sel></div>
+              <div style={{ width:110 }}><Sel value={selY} onChange={e => setSelY(e.target.value)}>{YEARS.map(y => <option key={y} value={y}>{y}</option>)}</Sel></div>
+              <div style={{ flex:1, minWidth:160 }}>
+                <Sel value={filterEmp} onChange={e => setFilterEmp(e.target.value)}>
+                  <option value="all">👷 Tous les salariés</option>
+                  {employees.filter(e => e.role !== "admin").map(e => <option key={e.id} value={String(e.id)}>{e.name}</option>)}
+                </Sel>
+              </div>
+            </div>
+
+            {employees.filter(e => e.role !== "admin" && (filterEmp === "all" || e.id === parseInt(filterEmp))).map(emp => {
+              const pts = mPts(emp.id, selY, selM);
+              const sH = sumH(pts), sB = sumBonus(pts), sM = sumM(pts, emp);
+
+              return (
+                <Card key={emp.id} style={{ marginBottom:22 }}>
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:18, flexWrap:"wrap", gap:8 }}>
+                    <div>
+                      <div style={{ fontWeight:800, fontSize:17 }}>{emp.name}</div>
+                      <div style={{ fontSize:12, color:"#4a5a6a", marginTop:3 }}>
+                        {emp.tauxTravail != null
+                          ? <><strong style={{ color:"#f97316" }}>{emp.tauxTravail}€/h</strong></>
+                          : <span style={{ color:"#f47070" }}>⚠ Taux non défini — aller dans Paramètres</span>}
+                      </div>
+                    </div>
+                    <Tag c={pts.length > 0 ? "#4ade80" : "#4a5a6a"}>{pts.length} jour{pts.length > 1 ? "s" : ""}</Tag>
+                  </div>
+
+                  {pts.length === 0
+                    ? <p style={{ color:"#2a3a4a", fontSize:13 }}>Aucun pointage ce mois.</p>
+                    : <>
+                        <div style={{ display:"flex", gap:10, marginBottom:18, flexWrap:"wrap" }}>
+                          <div style={{ flex:1, minWidth:90, background:"rgba(249,115,22,.07)", border:"1px solid rgba(249,115,22,.18)", borderRadius:10, padding:"10px 14px", textAlign:"center" }}>
+                            <div style={{ fontSize:10, color:"#8a9ab0", marginBottom:2 }}>TRAVAIL</div>
+                            <div style={{ fontFamily:"'Space Mono',monospace", fontSize:20, fontWeight:700, color:"#f97316" }}>{sH.toFixed(1)}<span style={{ fontSize:11 }}>h</span></div>
+                          </div>
+                          <div style={{ flex:1, minWidth:90, background:"rgba(251,191,36,.07)", border:"1px solid rgba(251,191,36,.22)", borderRadius:10, padding:"10px 14px", textAlign:"center" }}>
+                            <div style={{ fontSize:10, color:"#8a9ab0", marginBottom:2 }}>BONUS TOTAL</div>
+                            <div style={{ fontFamily:"'Space Mono',monospace", fontSize:20, fontWeight:700, color:"#fbbf24" }}>{sB.toFixed(0)}<span style={{ fontSize:11 }}>€</span></div>
+                          </div>
+                          {sM !== null && (
+                            <div style={{ flex:1, minWidth:90, background:"rgba(74,222,128,.07)", border:"1px solid rgba(74,222,128,.18)", borderRadius:10, padding:"10px 14px", textAlign:"center" }}>
+                              <div style={{ fontSize:10, color:"#8a9ab0", marginBottom:2 }}>TOTAL BRUT</div>
+                              <div style={{ fontFamily:"'Space Mono',monospace", fontSize:20, fontWeight:700, color:"#4ade80" }}>{sM.toFixed(2)}<span style={{ fontSize:11 }}>€</span></div>
+                            </div>
+                          )}
+                        </div>
+
+                        <div style={{ overflowX:"auto" }}>
+                          <table style={{ width:"100%", borderCollapse:"collapse", borderTop:"1px solid rgba(255,255,255,.06)" }}>
+                            <thead>
+                              <tr>
+                                {["Date","Travail","Bonus (€)","","Montant","Note"].map((h,i) => (
+                                  <th key={i} style={{ textAlign:"left", fontSize:10, color:"#2a3a4a", fontWeight:700, letterSpacing:.8, padding:"6px 8px", textTransform:"uppercase", whiteSpace:"nowrap" }}>{h}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {[...pts].sort((a,b) => a.date.localeCompare(b.date)).map(p => {
+                                const currentBonus = getBonusPt(p.id);
+                                const editVal = getBonusEdit(p.id);
+                                const isDirty = bonusEdits[p.id] !== undefined;
+                                const isSaved = bonusSaved[p.id];
+                                const lm = emp.tauxTravail != null
+                                  ? ((p.hT || 0) * emp.tauxTravail + currentBonus).toFixed(2)
+                                  : null;
+
+                                return (
+                                  <tr key={p.id} className="rh" style={{ borderBottom:"1px solid rgba(255,255,255,.03)" }}>
+                                    <td style={{ padding:"9px 8px", fontSize:12, whiteSpace:"nowrap" }}>{fmtDate(p.date)}</td>
+                                    <td style={{ padding:"9px 8px", fontFamily:"'Space Mono',monospace", fontSize:12, color:"#f97316" }}>{p.hT}h</td>
+                                    <td style={{ padding:"6px 8px" }}>
+                                      <input
+                                        className="bonus-inp"
+                                        type="number" min="0" step="1"
+                                        placeholder="0"
+                                        value={editVal}
+                                        onChange={e => setBonusEdits(prev => ({ ...prev, [p.id]: e.target.value }))}
+                                        onKeyDown={e => e.key === "Enter" && saveBonusPt(p.id)}
+                                      />
+                                    </td>
+                                    <td style={{ padding:"6px 8px" }}>
+                                      {isSaved ? (
+                                        <span style={{ color:"#4ade80", fontSize:16 }}>✓</span>
+                                      ) : (
+                                        <button onClick={() => saveBonusPt(p.id)}
+                                          style={{ background: isDirty?"rgba(251,191,36,.2)":"rgba(255,255,255,.05)", border: isDirty?"1px solid rgba(251,191,36,.5)":"1px solid rgba(255,255,255,.1)", borderRadius:8, padding:"5px 10px", color: isDirty?"#fbbf24":"#4a5a6a", cursor:"pointer", fontSize:12, fontWeight:700, fontFamily:"'Outfit',sans-serif", whiteSpace:"nowrap" }}>
+                                          💾
+                                        </button>
+                                      )}
+                                    </td>
+                                    <td style={{ padding:"9px 8px", fontFamily:"'Space Mono',monospace", fontSize:12, color:"#4ade80" }}>
+                                      {lm ? `${lm}€` : <span style={{ color:"#2a3a4a", fontFamily:"Outfit" }}>—</span>}
+                                    </td>
+                                    <td style={{ padding:"9px 8px", fontSize:11, color:"#5a7080", maxWidth:140 }}>{p.note || "—"}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                            <tfoot>
+                              <tr style={{ borderTop:"1px solid rgba(255,255,255,.1)" }}>
+                                <td style={{ padding:"9px 8px", fontWeight:700, fontSize:12 }}>TOTAL</td>
+                                <td style={{ padding:"9px 8px", fontFamily:"'Space Mono',monospace", color:"#f97316", fontWeight:700 }}>{sH.toFixed(1)}h</td>
+                                <td style={{ padding:"9px 8px", fontFamily:"'Space Mono',monospace", color:"#fbbf24", fontWeight:700 }}>{sB.toFixed(0)}€</td>
+                                <td />
+                                <td style={{ padding:"9px 8px", fontFamily:"'Space Mono',monospace", color:"#4ade80", fontWeight:700 }}>{sM !== null ? `${sM.toFixed(2)}€` : "—"}</td>
+                                <td />
+                              </tr>
+                            </tfoot>
+                          </table>
+                        </div>
+                      </>
+                  }
+                </Card>
+              );
+            })}
+
+            {(() => {
+              const all = employees.filter(e => e.role !== "admin" && (filterEmp === "all" || e.id === parseInt(filterEmp))).flatMap(emp => mPts(emp.id, selY, selM).map(p => ({ p, emp })));
+              const totH = all.reduce((a, {p}) => a + (p.hT || 0), 0);
+              const totB = all.reduce((a, {p}) => a + getBonusPt(p.id), 0);
+              const totM = all.reduce((a, {p, emp}) => emp.tauxTravail != null ? a + (p.hT||0)*emp.tauxTravail + getBonusPt(p.id) : a, 0);
+              return (
+                <div style={{ marginTop:10, padding:"18px 24px", background:"rgba(249,115,22,.06)", border:"1px solid rgba(249,115,22,.22)", borderRadius:14, display:"flex", gap:24, flexWrap:"wrap", alignItems:"center" }}>
+                  <div style={{ fontSize:13, fontWeight:800, color:"#f97316", textTransform:"uppercase", letterSpacing:.8 }}>Bilan {fmtMois(selY, parseInt(selM))}</div>
+                  <div><div style={{ fontSize:10, color:"#8a9ab0", marginBottom:1 }}>HEURES</div><div style={{ fontFamily:"'Space Mono',monospace", fontSize:20, fontWeight:700, color:"#f97316" }}>{totH.toFixed(1)}h</div></div>
+                  <div><div style={{ fontSize:10, color:"#8a9ab0", marginBottom:1 }}>BONUS</div><div style={{ fontFamily:"'Space Mono',monospace", fontSize:20, fontWeight:700, color:"#fbbf24" }}>{totB.toFixed(0)}€</div></div>
+                  <div><div style={{ fontSize:10, color:"#8a9ab0", marginBottom:1 }}>MASSE SALARIALE</div><div style={{ fontFamily:"'Space Mono',monospace", fontSize:20, fontWeight:700, color:"#4ade80" }}>{totM.toFixed(2)}€</div></div>
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* PATRON — TOUS LES POINTAGES */}
+        {tab === "allpts" && isAdmin && (
+          <div>
+            <h1 style={{ fontSize:22, fontWeight:800, marginBottom:22 }}>Tous les pointages</h1>
+            <div style={{ display:"flex", gap:10, marginBottom:20, flexWrap:"wrap" }}>
+              <div style={{ flex:1, minWidth:120 }}><Sel value={selM} onChange={e => setSelM(e.target.value)}>{MONTHS.map(([v,l]) => <option key={v} value={v}>{l}</option>)}</Sel></div>
+              <div style={{ width:110 }}><Sel value={selY} onChange={e => setSelY(e.target.value)}>{YEARS.map(y => <option key={y} value={y}>{y}</option>)}</Sel></div>
+              <div style={{ flex:1, minWidth:140 }}>
+                <Sel value={filterEmp} onChange={e => setFilterEmp(e.target.value)}>
+                  <option value="all">Tous les salariés</option>
+                  {employees.filter(e => e.role !== "admin").map(e => <option key={e.id} value={String(e.id)}>{e.name}</option>)}
+                </Sel>
+              </div>
+            </div>
+            <Card>
+              <table style={{ width:"100%", borderCollapse:"collapse" }}>
+                <thead>
+                  <tr style={{ borderBottom:"1px solid rgba(255,255,255,.08)" }}>
+                    {["Salarié","Date","Travail","Bonus","Montant","Note"].map(h => (
+                      <th key={h} style={{ textAlign:"left", fontSize:10, color:"#4a5a6a", fontWeight:700, letterSpacing:.8, padding:"7px 10px", textTransform:"uppercase" }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {pointages
+                    .filter(p => { const [py,pm] = p.date.split("-"); return py===selY && pm===selM && (filterEmp==="all" || String(p.empId)===filterEmp); })
+                    .sort((a,b) => a.date.localeCompare(b.date))
+                    .map(p => {
+                      const emp = getEmp(p.empId);
+                      const b = getBonusPt(p.id);
+                      const m = emp?.tauxTravail != null ? ((p.hT||0)*emp.tauxTravail + b).toFixed(2) : null;
+                      return (
+                        <tr key={p.id} className="rh" style={{ borderBottom:"1px solid rgba(255,255,255,.04)" }}>
+                          <td style={{ padding:"9px 10px", fontSize:13, fontWeight:600 }}>{emp?.name}</td>
+                          <td style={{ padding:"9px 10px", fontSize:13 }}>{fmtDate(p.date)}</td>
+                          <td style={{ padding:"9px 10px" }}><Tag c="#f97316">{p.hT}h</Tag></td>
+                          <td style={{ padding:"9px 10px" }}>{b > 0 ? <Tag c="#fbbf24">{b}€</Tag> : <span style={{ color:"#2a3a4a" }}>—</span>}</td>
+                          <td style={{ padding:"9px 10px", fontFamily:"'Space Mono',monospace", fontSize:13, color:"#4ade80" }}>{m ? `${m}€` : <span style={{ color:"#2a3a4a", fontFamily:"Outfit" }}>—</span>}</td>
+                          <td style={{ padding:"9px 10px", fontSize:11, color:"#5a7080" }}>{p.note || "—"}</td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+              {pointages.filter(p => { const [py,pm]=p.date.split("-"); return py===selY&&pm===selM&&(filterEmp==="all"||String(p.empId)===filterEmp); }).length === 0 && (
+                <p style={{ color:"#2a3a4a", fontSize:13, paddingTop:14 }}>Aucun pointage pour ce mois / filtre.</p>
+              )}
+            </Card>
+          </div>
+        )}
+
+        {/* PATRON — PARAMÈTRES */}
+        {tab === "params" && isAdmin && (
+          <div>
+            <h1 style={{ fontSize:22, fontWeight:800, marginBottom:6 }}>Paramètres</h1>
+            <p style={{ color:"#4a6080", fontSize:13, marginBottom:26 }}>Gérez les salariés et votre accès.</p>
+
+            <div style={{ display:"flex", gap:6, marginBottom:28 }}>
+              {[{ id:"salaries", icon:"👷", l:"Salariés" }, { id:"code", icon:"🔑", l:"Mon code accès" }].map(s => (
+                <button key={s.id} className="tbtn" onClick={() => setParamSection(s.id)}
+                  style={{ background:paramSection===s.id?"rgba(249,115,22,.13)":"rgba(255,255,255,.04)", border:paramSection===s.id?"1px solid rgba(249,115,22,.3)":"1px solid rgba(255,255,255,.08)", borderRadius:10, padding:"9px 18px", color:paramSection===s.id?"#f97316":"#6a7a8a", cursor:"pointer", fontSize:13, fontWeight:600, fontFamily:"'Outfit',sans-serif", display:"flex", alignItems:"center", gap:6 }}>
+                  <span>{s.icon}</span><span>{s.l}</span>
+                </button>
+              ))}
+            </div>
+
+            {paramSection === "salaries" && (
+              <div>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:20 }}>
+                  <div style={{ fontSize:14, fontWeight:700, color:"#94a3b8" }}>{employees.filter(e => e.role !== "admin").length} salarié(s)</div>
+                  <Btn col="orange" onClick={() => { setShowAddForm(v => !v); setFName(""); setFCode(""); setFTauxT(""); setFErr(""); setFOk(""); closeEditEmp(); }}>
+                    {showAddForm ? "✕ Annuler" : "+ Ajouter un salarié"}
+                  </Btn>
+                </div>
+
+                {showAddForm && (
+                  <Card style={{ marginBottom:22, border:"1px solid rgba(249,115,22,.3)", background:"rgba(249,115,22,.04)" }}>
+                    <div style={{ fontSize:14, fontWeight:700, color:"#f97316", marginBottom:16 }}>➕ Nouveau salarié</div>
+                    <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:12 }}>
+                      <FR label="Nom complet"><Inp placeholder="Prénom Nom" value={fName} onChange={e => setFName(e.target.value)}/></FR>
+                      <FR label="Code d'accès"><Inp type="password" placeholder="min 4 car." value={fCode} onChange={e => setFCode(e.target.value)}/></FR>
+                      <FR label="Taux horaire (€/h)"><Inp type="number" placeholder="ex : 13" value={fTauxT} onChange={e => setFTauxT(e.target.value)}/></FR>
+                    </div>
+                    {fErr && <div style={{ color:"#f47070", fontSize:12, marginBottom:10 }}>⚠ {fErr}</div>}
+                    {fOk && <div style={{ color:"#4ade80", fontSize:12, marginBottom:10 }}>{fOk}</div>}
+                    <Btn col="green" onClick={addEmp}>✓ Créer ce salarié</Btn>
+                  </Card>
+                )}
+
+                {employees.filter(e => e.role !== "admin").map(emp => {
+                  const isEditing = editEmpId === emp.id;
+                  const nbPts = pointages.filter(p => p.empId === emp.id).length;
+                  return (
+                    <div key={emp.id} style={{ marginBottom:14 }}>
+                      <div style={{ background: isEditing?"rgba(249,115,22,.06)":"rgba(255,255,255,.025)", border: isEditing?"1px solid rgba(249,115,22,.4)":"1px solid rgba(255,255,255,.07)", borderRadius: isEditing?"16px 16px 0 0":16, padding:20, transition:"all .2s" }}>
+                        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:12, flexWrap:"wrap" }}>
+                          <div style={{ flex:1, minWidth:160 }}>
+                            <div style={{ fontWeight:800, fontSize:16, color:"#f1f5f9", marginBottom:6 }}>{emp.name}</div>
+                            <div style={{ display:"flex", gap:10, flexWrap:"wrap", marginBottom:4 }}>
+                              <div style={{ background:"rgba(249,115,22,.1)", border:"1px solid rgba(249,115,22,.25)", borderRadius:8, padding:"4px 12px", fontSize:13, fontWeight:700, color:"#f97316" }}>
+                                ⏱ {emp.tauxTravail != null ? `${emp.tauxTravail}€/h` : <span style={{ color:"#f47070" }}>Non défini</span>}
+                              </div>
+                            </div>
+                            <div style={{ fontSize:11, color:"#3a4a5a" }}>{nbPts} pointage{nbPts>1?"s":""} enregistré{nbPts>1?"s":""}</div>
+                          </div>
+                          <div style={{ display:"flex", flexDirection:"column", gap:8, minWidth:140 }}>
+                            <button onClick={() => isEditing ? closeEditEmp() : openEditEmp(emp)}
+                              style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:8, background: isEditing?"rgba(249,115,22,.2)":"rgba(255,255,255,.07)", border: isEditing?"1px solid rgba(249,115,22,.5)":"1px solid rgba(255,255,255,.12)", borderRadius:12, padding:"10px 0", color: isEditing?"#f97316":"#c0cfe0", cursor:"pointer", fontSize:14, fontWeight:700, fontFamily:"'Outfit',sans-serif", width:"100%" }}>
+                              {isEditing ? <><span>✕</span><span>Fermer</span></> : <><span>✏️</span><span>Modifier</span></>}
+                            </button>
+                            <button onClick={() => deleteEmp(emp.id)}
+                              style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:8, background:"linear-gradient(135deg,#dc2626,#b91c1c)", border:"none", borderRadius:12, padding:"10px 0", color:"#fff", cursor:"pointer", fontSize:14, fontWeight:700, fontFamily:"'Outfit',sans-serif", width:"100%", boxShadow:"0 4px 14px rgba(220,38,38,.35)" }}
+                              onMouseEnter={e => e.currentTarget.style.opacity=".82"}
+                              onMouseLeave={e => e.currentTarget.style.opacity="1"}>
+                              <span>🗑</span><span>Supprimer</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                      {isEditing && (
+                        <div style={{ background:"rgba(249,115,22,.04)", border:"1px solid rgba(249,115,22,.35)", borderTop:"none", borderRadius:"0 0 16px 16px", padding:"20px 20px 18px" }}>
+                          <div style={{ fontSize:13, fontWeight:700, color:"#f97316", marginBottom:14 }}>✏️ Modifier {emp.name}</div>
+                          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:12 }}>
+                            <FR label="Nom complet"><Inp value={eName} onChange={e => setEName(e.target.value)}/></FR>
+                            <FR label="Code d'accès"><Inp type="password" placeholder="min 4 car." value={eCode} onChange={e => setECode(e.target.value)}/></FR>
+                            <FR label="Taux horaire (€/h)"><Inp type="number" step="0.5" value={eTauxT} onChange={e => setETauxT(e.target.value)}/></FR>
+                          </div>
+                          {eErr && <div style={{ color:"#f47070", fontSize:12, marginBottom:10 }}>⚠ {eErr}</div>}
+                          {eOk && <div style={{ color:"#4ade80", fontSize:12, marginBottom:10 }}>{eOk}</div>}
+                          <div style={{ display:"flex", gap:8 }}>
+                            <Btn col="green" onClick={saveEditEmp} style={{ flex:1 }}>✓ Enregistrer</Btn>
+                            <Btn col="ghost" onClick={closeEditEmp} style={{ flex:1 }}>Annuler</Btn>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {employees.filter(e => e.role !== "admin").length === 0 && (
+                  <p style={{ color:"#2a3a4a", fontSize:13 }}>Aucun salarié. Cliquez sur "+ Ajouter".</p>
+                )}
+              </div>
+            )}
+
+            {paramSection === "code" && (
+              <div style={{ maxWidth:420 }}>
+                <Card style={{ border:"1px solid rgba(255,255,255,.09)" }}>
+                  <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:22 }}>
+                    <div style={{ width:44, height:44, background:"rgba(249,115,22,.15)", border:"1px solid rgba(249,115,22,.3)", borderRadius:12, display:"flex", alignItems:"center", justifyContent:"center", fontSize:22 }}>🔑</div>
+                    <div>
+                      <div style={{ fontWeight:700, fontSize:15 }}>Code d'accès patron</div>
+                      <div style={{ fontSize:12, color:"#4a5a6a", marginTop:2 }}>Changez votre code de connexion</div>
+                    </div>
+                  </div>
+                  <FR label="Ancien code (vérification)"><Inp type="password" placeholder="Code actuel" value={adminOldCode} onChange={e => setAdminOldCode(e.target.value)}/></FR>
+                  <FR label="Nouveau code (min 4 caractères)"><Inp type="password" placeholder="Nouveau code" value={adminNewCode} onChange={e => setAdminNewCode(e.target.value)}/></FR>
+                  {adminCodeMsg && (
+                    <div style={{ background:adminCodeMsg.includes("✓")?"rgba(74,222,128,.1)":"rgba(220,50,50,.1)", border:`1px solid ${adminCodeMsg.includes("✓")?"rgba(74,222,128,.3)":"rgba(220,50,50,.3)"}`, borderRadius:8, padding:"10px 14px", marginBottom:14, color:adminCodeMsg.includes("✓")?"#4ade80":"#f47070", fontSize:13, fontWeight:600 }}>
+                      {adminCodeMsg}
+                    </div>
+                  )}
+                  <Btn col="orange" onClick={() => {
+                    const ae = employees.find(e => e.id === user.id);
+                    if (adminOldCode !== ae.code) { setAdminCodeMsg("⚠ Ancien code incorrect."); return; }
+                    if (adminNewCode.length < 4) { setAdminCodeMsg("⚠ Nouveau code trop court."); return; }
+                    setEmployees(employees.map(e => e.id===user.id ? {...e, code:adminNewCode} : e));
+                    setUser(u => ({...u, code:adminNewCode}));
+                    setAdminOldCode(""); setAdminNewCode("");
+                    setAdminCodeMsg("✓ Code mis à jour !"); setTimeout(() => setAdminCodeMsg(""), 4000);
+                  }}>Changer le code</Btn>
+                </Card>
+                <div style={{ marginTop:16, padding:"14px 18px", background:"rgba(255,255,255,.02)", border:"1px solid rgba(255,255,255,.06)", borderRadius:12 }}>
+                  <div style={{ fontSize:12, color:"#3a4a5a", display:"flex", flexDirection:"column", gap:6 }}>
+                    <div>🔒 Ne partagez jamais votre code avec les salariés</div>
+                    <div>📱 Utilisez un code que vous seul connaissez</div>
+                    <div>🔄 Changez votre code régulièrement</div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+      </main>
+
+      {/* FOOTER */}
+      <footer style={{ borderTop:"1px solid rgba(255,255,255,.05)", padding:"14px 24px", display:"flex", justifyContent:"space-between", alignItems:"center", flexWrap:"wrap", gap:8 }}>
+        <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+          <STLogo size="sm"/>
+          <span style={{ fontSize:11, color:"#1e3040", fontWeight:600 }}>Dunkerque &nbsp;·&nbsp; 07 78 19 66 37 &nbsp;·&nbsp; etudes@solutech-france.com</span>
+        </div>
+        <span style={{ fontSize:11, color:"#1a2a38" }}>🔒 RGPD · CNIL · Données sécurisées</span>
+      </footer>
+    </div>
+  );
+}
+
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    document.getElementById('loading').style.display = 'none';
+    root.render(React.createElement(SolutechApp));
+  </script>
+</body>
+</html>
